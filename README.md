@@ -29,10 +29,14 @@ Dates use YYYY-MM-DD. Missing or thin evidence stays missing or thin.
 
 ## Connect
 
-The primary remote endpoint is **https://chartlibrary.io/mcp**, using
-Streamable HTTP and no authentication.
+Use the remote endpoint: **https://chartlibrary.io/mcp** (Streamable HTTP, no key,
+no authentication). Any MCP client that accepts a server URL can connect directly.
 
-For a command-based client, install or upgrade the package:
+> The local package below calls Chart Library's REST API, which is not open to the
+> public at the moment. Until that changes, use the remote endpoint above; the local
+> package works only with an invited `CHART_LIBRARY_API_KEY`.
+
+For a command-based client with an invited key, install or upgrade the package:
 
 ```sh
 python -m pip install --upgrade chartlibrary-mcp
@@ -58,16 +62,20 @@ own compatible endpoint; only point it at a server you trust with that key.
 Python 3.10+ is required. This release uses the MCP 1.x FastMCP interface and
 pins `mcp>=1.28.1,<2.0.0`; MCP 2.x is a separate migration.
 
-## The equivalent HTTP calls
+## Try it on Glama
 
-```sh
-curl "https://chartlibrary.io/api/v1/state-packet?symbol=AAPL"
-curl "https://chartlibrary.io/api/v1/daily"
-curl "https://chartlibrary.io/api/v1/calibration"
-```
+Chart Library is listed on Glama as an
+[MCP connector](https://glama.ai/mcp/connectors/io.github.grahammccain/chart-library)
+and as an [MCP server](https://glama.ai/mcp/servers/@grahammccain/chart-library-mcp).
+There you can browse the tools, check the quality score, and try the server online
+with the [MCP Inspector](https://glama.ai/mcp/inspector) before connecting your own client.
 
-Use only the call relevant to the question. For a historical state add
-`&date=YYYY-MM-DD`. Daily REST requests call the date parameter `session`.
+[![Chart Library MCP connector](https://glama.ai/mcp/connectors/io.github.grahammccain/chart-library/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.grahammccain/chart-library)
+
+## REST
+
+The REST endpoints (`/api/v1/...`) are currently limited to invited keys. Agents
+should use the MCP endpoint, which exposes the same read-only research.
 
 ## Research workflow
 
@@ -91,8 +99,8 @@ relevance, not market similarity or evidence strength. A partial result means a 
 Withdrawn articles cannot be read. Publication dates and market cutoffs differ; the
 noon IONQ case must not be merged with completed-session state analogs.
 
-[Complete IONQ example](https://chartlibrary.io/developers/research-example) ·
-[Agent research plan](https://chartlibrary.io/research/agents)
+The same examples are available through the MCP tools: `search_research("IONQ")`, then
+`read_research` on the returned ID.
 
 ## Read the evidence accurately
 
@@ -123,9 +131,9 @@ state-memory method. Legacy examples in `examples/` use the advanced interface.
 For a custom integration, a larger study, or a product built on the memory,
 contact **Graham McCain — [graham@chartlibrary.io](mailto:graham@chartlibrary.io)**.
 
-[Developer guide](https://chartlibrary.io/developers) ·
-[Methodology](https://chartlibrary.io/methodology) ·
-[Data terms](https://chartlibrary.io/data-licensing) ·
+[Morning issue](https://chartlibrary.io/newsletter) ·
+[For agents (llms.txt)](https://chartlibrary.io/llms.txt) ·
+[Terms](https://chartlibrary.io/terms) ·
 [Privacy](https://chartlibrary.io/privacy)
 
 ## Local verification
