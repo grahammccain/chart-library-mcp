@@ -1,23 +1,54 @@
-name: Publish to MCP Registry
+name: Publish to PyPI and the MCP Registry
 
-# Registers chartlibrary-mcp in the official MCP Registry
-# (registry.modelcontextprotocol.io) via GitHub OIDC — the repo's OIDC token
-# proves ownership of the io.github.grahammccain namespace, so no interactive
-# login or stored secret is needed. The PyPI package (chartlibrary-mcp) is
-# published separately; this only registers the server entry, which then
-# cascades to PulseMCP / Glama / mcp.so / the GitHub registry via their ETL.
-#
-# Trigger: manually (workflow_dispatch) or by pushing a vX.Y.Z tag.
+# On a vX.Y.Z tag (or manually):
+#   1. build the package and publish chartlibrary-mcp to PyPI with Trusted Publishing (OIDC; no stored token).
+#      PyPI side: project chartlibrary-mcp -> Publishing -> GitHub publisher
+#      grahammccain/chart-library-mcp, workflow publish-mcp.yml, environment pypi.
+#   2. then register the server entry in the official MCP Registry
+#      (registry.modelcontextprotocol.io) via GitHub OIDC for the io.github.grahammccain namespace.
+#      The registry checks the PyPI package named in server.json, so it runs after step 1.
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
 
 jobs:
-  publish:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # PyPI Trusted Publishing
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the tag matches pyproject
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != pyproject v$v"; exit 1; }
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  registry:
+    needs: pypi
     runs-on: ubuntu-latest
     permissions:
-      id-token: write # required for OIDC authentication
+      id-token: write # MCP Registry GitHub OIDC
       contents: read
     steps:
       - name: Checkout
