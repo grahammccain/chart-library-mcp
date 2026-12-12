@@ -1,12 +1,18 @@
-"""Chart Library MCP: five public research tools, with legacy calls preserved.
+"""Chart Library MCP.
 
-Public menu: market_state, daily_note, research_quality, search_research, read_research.
-Use CHART_LIBRARY_MCP_PROFILE=advanced only for an existing integration that
-needs the extended menu. Old names remain registered in either profile.
+By default this process is a stdio bridge to the public remote MCP server
+(CHART_LIBRARY_MCP_URL, default https://chartlibrary.io/mcp): no API key,
+no Authorization header, remote tools/list and tools/call forwarded as-is.
 
-Installed clients use the hosted API anonymously unless an optional API key is
-configured. Direct Python execution is supported inside the full application
-checkout, where services/ exists. No server packages are needed by pip users.
+Legacy REST mode (the tools below) runs only when CHART_LIBRARY_API_KEY is
+set or CHART_LIBRARY_MODE=rest. Public REST menu: market_state, daily_note,
+research_quality, search_research, read_research.
+Use CHART_LIBRARY_MCP_PROFILE=advanced only in REST mode, for an existing
+integration that needs the extended menu. Old names remain registered in
+either REST profile.
+
+Direct Python execution is supported inside the full application checkout,
+where services/ exists. No server packages are needed by pip users.
 """
 
 import asyncio
@@ -2278,16 +2284,317 @@ async def _call_tool_with_public_errors(name, arguments):
 mcp._mcp_server.call_tool(validate_input=False)(_call_tool_with_public_errors)
 
 
+# ── Remote MCP bridge (default) ──────────────────────────────
+# The REST objects above stay registered at import so existing tests and direct
+# Python calls keep working. main() chooses the process mode. Nothing here
+# opens a socket at import time.
+
+import warnings
+from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import timedelta
+
+import anyio
+from mcp.server.lowlevel import Server
+from mcp.types import TextContent
+
+_BRIDGE_USER_AGENT = "chartlibrary-mcp/6.4.0"
+_DEFAULT_REMOTE_MCP_URL = "https://chartlibrary.io/mcp"
+_BRIDGE_CONNECT_TIMEOUT_S = 30
+_BRIDGE_CALL_TIMEOUT_S = 120
+
+try:
+    _EXCEPTION_GROUPS = (BaseExceptionGroup,)
+except NameError:  # Python 3.10
+    _EXCEPTION_GROUPS = ()
+
+
+def remote_mcp_url() -> str:
+    """CHART_LIBRARY_MCP_URL, or the public remote when unset or blank."""
+    raw = os.getenv("CHART_LIBRARY_MCP_URL", "")
+    url = raw.strip()
+    return url or _DEFAULT_REMOTE_MCP_URL
+
+
+def bridge_http_headers() -> dict:
+    """User-Agent only. Bridge mode never sends Authorization."""
+    return {"User-Agent": _BRIDGE_USER_AGENT}
+
+
+def use_rest_mode() -> bool:
+    """Legacy REST iff an invited key is set or CHART_LIBRARY_MODE=rest.
+
+    A non-empty CHART_LIBRARY_API_KEY wins over CHART_LIBRARY_MODE=bridge.
+    CHART_LIBRARY_MCP_PROFILE does not select a mode.
+    """
+    if os.getenv("CHART_LIBRARY_API_KEY"):
+        return True
+    return os.getenv("CHART_LIBRARY_MODE", "").strip().lower() == "rest"
+
+
+def _unreachable_message(url: str) -> str:
+    return f"Chart Library remote MCP endpoint was unreachable: {url}"
+
+
+def _unreachable_result(url: str) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=_unreachable_message(url))],
+        isError=True,
+    )
+
+
+def _is_cancel(exc: BaseException) -> bool:
+    if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit, GeneratorExit)):
+        return True
+    cancelled = anyio.get_cancelled_exc_class()
+    if isinstance(exc, cancelled):
+        return True
+    if _EXCEPTION_GROUPS and isinstance(exc, _EXCEPTION_GROUPS) and exc.exceptions:
+        return all(_is_cancel(item) for item in exc.exceptions)
+    return False
+
+
+def _is_session_drop(exc: BaseException) -> bool:
+    """Transport loss, not an application JSON-RPC error."""
+    if _is_cancel(exc):
+        return False
+    if isinstance(exc, OSError):
+        return True
+    if _EXCEPTION_GROUPS and isinstance(exc, _EXCEPTION_GROUPS):
+        return True
+    if isinstance(exc, (anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream)):
+        return True
+    try:
+        import httpx
+    except ImportError:
+        httpx = None
+    if httpx is not None and isinstance(exc, (httpx.TransportError, httpx.RemoteProtocolError)):
+        return True
+    try:
+        from mcp import McpError
+    except ImportError:
+        McpError = None
+    if McpError is not None and isinstance(exc, McpError):
+        code = getattr(getattr(exc, "error", None), "code", None)
+        if code in (-32000, 408):
+            return True
+    return False
+
+
+class _RemoteClient:
+    """Session handle yielded by open_remote_session. call_tool skips output-schema checks."""
+
+    def __init__(self, session, instructions):
+        self._session = session
+        self.instructions = instructions
+
+    async def list_tools(self, cursor=None):
+        if cursor is None:
+            return await self._session.list_tools()
+        return await self._session.list_tools(cursor=cursor)
+
+    async def call_tool(self, name, arguments):
+        # ClientSession.call_tool re-validates structuredContent and can raise,
+        # dropping the remote result. send_request returns CallToolResult as received.
+        from mcp.types import CallToolRequest, CallToolRequestParams, ClientRequest
+
+        request = ClientRequest(
+            CallToolRequest(
+                params=CallToolRequestParams(
+                    name=name,
+                    arguments={} if arguments is None else arguments,
+                ),
+            )
+        )
+        return await self._session.send_request(
+            request,
+            CallToolResult,
+            request_read_timeout_seconds=timedelta(seconds=_BRIDGE_CALL_TIMEOUT_S),
+        )
+
+
+@asynccontextmanager
+async def open_remote_session(url: str):
+    """One Streamable HTTP MCP session. This is the only function tests replace.
+
+    Imports (mcp 1.28.x, already present in 1.27):
+      from mcp.client.streamable_http import streamablehttp_client
+      from mcp import ClientSession
+    streamablehttp_client(url, headers=, timeout=, sse_read_timeout=, auth=) is
+    deprecated in favor of streamable_http_client(http_client=) but is the
+    signature this package calls. No Authorization header is passed.
+    """
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamablehttp_client
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        streams = streamablehttp_client(
+            url,
+            headers=bridge_http_headers(),
+            timeout=_BRIDGE_CONNECT_TIMEOUT_S,
+            sse_read_timeout=_BRIDGE_CALL_TIMEOUT_S,
+            auth=None,
+        )
+    async with streams as (read_stream, write_stream, _get_session_id):
+        session = ClientSession(
+            read_stream,
+            write_stream,
+            read_timeout_seconds=timedelta(seconds=_BRIDGE_CALL_TIMEOUT_S),
+        )
+        async with session:
+            with anyio.fail_after(_BRIDGE_CONNECT_TIMEOUT_S):
+                initialized = await session.initialize()
+            yield _RemoteClient(session, getattr(initialized, "instructions", None))
+
+
+class RemoteBridge:
+    """Bridge to the remote server. Each tools/list or tools/call opens its own short session.
+
+    A session is entered and exited inside the same task: the streamable-HTTP client runs on anyio
+    task groups, which cannot be held open in one task and used or closed from another (that is
+    what the stdio server's per-request tasks would do with a shared session). One retry on a
+    dropped or failed session; after that the caller gets the clean "unreachable" answer.
+    """
+
+    def __init__(self):
+        self.url = None
+        self.instructions = None
+
+    async def connect(self) -> bool:
+        """Open one session to read the server instructions. False if the endpoint is unreachable."""
+        found = await self._run(lambda client: _instructions_of(client))
+        if found is None:
+            return False
+        self.instructions = found[0]
+        return True
+
+    async def _tools_from(self, client):
+        tools = []
+        cursor = None
+        for _page in range(20):
+            page = await client.list_tools() if cursor is None else await client.list_tools(cursor)
+            batch = getattr(page, "tools", None)
+            if batch is None:
+                return list(page)
+            tools.extend(batch)
+            cursor = getattr(page, "nextCursor", None)
+            if not cursor:
+                return tools
+        return tools
+
+    async def _once(self, operation):
+        self.url = remote_mcp_url()
+        with anyio.fail_after(_BRIDGE_CONNECT_TIMEOUT_S + _BRIDGE_CALL_TIMEOUT_S):
+            async with open_remote_session(self.url) as client:
+                return await operation(client)
+
+    async def _run(self, operation):
+        """Run operation(client) in a fresh session, retrying once. None means unreachable."""
+        for attempt in (1, 2):
+            try:
+                return await self._once(operation)
+            except BaseException as exc:
+                if _is_cancel(exc):
+                    raise
+                if not (_is_session_drop(exc) or _is_open_failure(exc)):
+                    raise
+                log.debug("remote MCP attempt %d failed: %r", attempt, exc)
+        return None
+
+    async def list_tools(self):
+        found = await self._run(self._tools_from)
+        if found is None:
+            log.warning("%s", _unreachable_message(self.url or remote_mcp_url()))
+            return []
+        return found
+
+    async def call_tool(self, name, arguments):
+        args = {} if arguments is None else arguments
+
+        async def _call(client):
+            return await client.call_tool(name, args)
+
+        result = await self._run(_call)
+        if result is None:
+            url = self.url or remote_mcp_url()
+            log.warning("%s", _unreachable_message(url))
+            return _unreachable_result(url)
+        return result
+
+
+async def _instructions_of(client):
+    return (getattr(client, "instructions", None),)
+
+
+def _is_open_failure(exc) -> bool:
+    """Connection setup failures (DNS, TLS, refused, timeout, HTTP errors, exception groups)."""
+    if isinstance(exc, (OSError, TimeoutError)):
+        return True
+    try:
+        import httpx
+        if isinstance(exc, (httpx.HTTPError,)):
+            return True
+    except Exception:
+        pass
+    if _EXCEPTION_GROUPS and isinstance(exc, _EXCEPTION_GROUPS):
+        return all(_is_open_failure(e) or _is_session_drop(e) for e in exc.exceptions)
+    return False
+
+
+_bridge = None
+
+
+def get_bridge() -> RemoteBridge:
+    global _bridge
+    if _bridge is None:
+        _bridge = RemoteBridge()
+    return _bridge
+
+
+bridge_server = Server("chart-library", version="6.4.0")
+
+
+@bridge_server.list_tools()
+async def _bridge_list_tools():
+    return await get_bridge().list_tools()
+
+
+@bridge_server.call_tool(validate_input=False)
+async def _bridge_call_tool(name, arguments):
+    return await get_bridge().call_tool(name, arguments)
+
+
+async def prepare_bridge_server():
+    """Connect once and copy remote instructions before initialization options are built."""
+    bridge = get_bridge()
+    await bridge.connect()
+    bridge_server.instructions = bridge.instructions
+    return bridge_server
+
+
+async def _run_bridge_stdio() -> None:
+    from mcp.server.stdio import stdio_server
+
+    server = await prepare_bridge_server()
+    async with stdio_server() as (read_stream, write_stream):
+        await server.run(read_stream, write_stream, server.create_initialization_options())
+
+
 # ── Entry point ──────────────────────────────────────────────
 
 def main():
     """Entry point for `chartlibrary-mcp` console script and direct execution.
 
-    Set MCP_TRANSPORT=streamable-http to run as a remote HTTP server
-    (default: stdio for local MCP clients like Claude Desktop).
+    Default is a stdio bridge to the public remote MCP server. Legacy REST
+    runs only when CHART_LIBRARY_API_KEY is set or CHART_LIBRARY_MODE=rest.
+    In REST mode, set MCP_TRANSPORT=streamable-http to serve HTTP
+    (default: stdio). Bridge mode always uses stdio.
     """
-    transport = os.getenv("MCP_TRANSPORT", "stdio")
-    mcp.run(transport=transport)
+    if use_rest_mode():
+        transport = os.getenv("MCP_TRANSPORT", "stdio")
+        mcp.run(transport=transport)
+        return
+    asyncio.run(_run_bridge_stdio())
 
 
 if __name__ == "__main__":

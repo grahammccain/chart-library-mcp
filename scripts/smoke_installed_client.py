@@ -49,6 +49,9 @@ async def run():
     env.pop("CHART_LIBRARY_API_KEY", None)
     env.pop("CHART_LIBRARY_MCP_PROFILE", None)
     env["PYTHON_DOTENV_DISABLED"] = "1"
+    # Default mode bridges to the public remote MCP server. This fixture
+    # exercises the legacy REST client, so opt into that path explicitly.
+    env["CHART_LIBRARY_MODE"] = "rest"
     env["CHART_LIBRARY_API_URL"] = "http://127.0.0.1:" + str(server.server_port)
     params = StdioServerParameters(command=sys.executable, args=["-I", "-m", "mcp_server"], env=env)
     try:

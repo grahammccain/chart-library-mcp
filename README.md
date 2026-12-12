@@ -3,10 +3,10 @@
 
 Market memory for AI, with published research for agents and people.
 
-Version 6.3.3 marks failed public tool calls as MCP errors while preserving their
-structured recovery details. Invalid requests explain how to correct the inputs;
-stale publication versions retain instructions to restart from the current overview.
-Successful response schemas and direct Python calls remain compatible.
+Version 6.4.0 bridges a local stdio client to the public remote MCP server
+(15 read-only tools, no API key). Legacy REST mode, selected with an invited
+key or `CHART_LIBRARY_MODE=rest`, still marks failed public tool calls as MCP
+errors and preserves their structured recovery details.
 
 ## Five read-only tools
 
@@ -29,14 +29,11 @@ Dates use YYYY-MM-DD. Missing or thin evidence stays missing or thin.
 
 ## Connect
 
-Use the remote endpoint: **https://chartlibrary.io/mcp** (Streamable HTTP, no key,
+Use the remote endpoint directly: **https://chartlibrary.io/mcp** (Streamable HTTP, no key,
 no authentication). Any MCP client that accepts a server URL can connect directly.
 
-> The local package below calls Chart Library's REST API, which is not open to the
-> public at the moment. Until that changes, use the remote endpoint above; the local
-> package works only with an invited `CHART_LIBRARY_API_KEY`.
-
-For a command-based client with an invited key, install or upgrade the package:
+From version 6.4.0 the local package bridges to that same remote server by default
+(6.3.x and earlier call the REST API, which needs an invited key). Install or upgrade it:
 
 ```sh
 python -m pip install --upgrade chartlibrary-mcp
@@ -54,13 +51,20 @@ Then use the equivalent of this configuration in your MCP client:
 }
 ```
 
-No API key or server-side Python packages are required. An optional
-`CHART_LIBRARY_API_KEY` is forwarded as a Bearer token when set. An empty key
-does not send an Authorization header. `CHART_LIBRARY_API_URL` can select your
-own compatible endpoint; only point it at a server you trust with that key.
+No API key is required. On startup the package connects to `https://chartlibrary.io/mcp`
+(override with `CHART_LIBRARY_MCP_URL`) and forwards `tools/list` and `tools/call`.
+It sends `User-Agent: chartlibrary-mcp/6.4.0` and no Authorization header.
+The bridge exposes the remote server's 15 read-only tools, including the five above.
 
-Python 3.10+ is required. This release uses the MCP 1.x FastMCP interface and
-pins `mcp>=1.28.1,<2.0.0`; MCP 2.x is a separate migration.
+Legacy REST mode is only for an invited key or an explicit opt-in: set
+`CHART_LIBRARY_API_KEY`, or set `CHART_LIBRARY_MODE=rest`. In that mode the key
+is forwarded as a Bearer token when set, and an empty key does not send an
+Authorization header. `CHART_LIBRARY_API_URL` can select your own compatible
+REST endpoint; only point it at a server you trust with that key.
+`CHART_LIBRARY_MCP_PROFILE=advanced` changes the REST discovery menu only.
+
+Python 3.10+ is required. The bridge uses the MCP Python client
+(`mcp>=1.28.1,<2.0.0`). MCP 2.x is a separate migration.
 
 ## Try it on Glama
 
@@ -122,6 +126,7 @@ Existing tool names stay registered and callable, including `pull_comps`,
 `search`, `state_packet`, and the cohort inspection tools. To discover the
 extended menu in a local client, set `CHART_LIBRARY_MCP_PROFILE=advanced`.
 This changes discovery, not authorization or access to private research.
+That profile applies only in legacy REST mode.
 
 The public menu does not expose private fund operations or every experimental
 state-memory method. Legacy examples in `examples/` use the advanced interface.

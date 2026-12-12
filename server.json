@@ -7,7 +7,7 @@
     "url": "https://github.com/grahammccain/chart-library-mcp",
     "source": "github"
   },
-  "version": "6.3.3",
+  "version": "6.4.0",
   "remotes": [
     {
       "type": "streamable-http",
@@ -18,13 +18,13 @@
     {
       "registryType": "pypi",
       "identifier": "chartlibrary-mcp",
-      "version": "6.3.3",
+      "version": "6.4.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
-          "description": "Optional API key. Public research works without authentication; service limits apply.",
+          "description": "Optional. When set, selects legacy REST mode and is sent as a Bearer token. Leave unset to bridge to the public remote MCP server with no key.",
           "isRequired": false,
           "format": "string",
           "isSecret": true,

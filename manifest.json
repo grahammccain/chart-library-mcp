@@ -2,13 +2,13 @@
   "manifest_version": "0.2",
   "name": "chart-library",
   "display_name": "Chart Library",
-  "version": "6.3.3",
-  "description": "Free market-state research through five read-only tools: market_state, daily_note, research_quality, search_research and read_research.",
-  "long_description": "Read completed-session market states and historical analogs, find relevant published studies, and retrieve their findings, dates, sample receipts, limitations and exact source documents. Daily notes and calibration have their own tools. No API key is required. Preserve source versions and unknowns. Proposed agent protocols are not results. Existing advanced tool names remain callable.",
+  "version": "6.4.0",
+  "description": "Bridges to the public Chart Library remote MCP server: 15 read-only tools, no API key.",
+  "long_description": "chartlibrary-mcp speaks stdio and forwards tools/list and tools/call to https://chartlibrary.io/mcp. No API key and no Authorization header. Set CHART_LIBRARY_API_KEY or CHART_LIBRARY_MODE=rest to use the legacy REST client instead. CHART_LIBRARY_MCP_PROFILE=advanced applies to that REST menu only.",
   "author": {
     "name": "Chart Library",
     "email": "graham@chartlibrary.io",
-    "url": "https://chartlibrary.io"
+    "url": "https://chartlibrary.io/mcp"
   },
   "server": {
     "type": "python",
@@ -24,8 +24,8 @@
     }
   },
   "license": "MIT",
-  "homepage": "https://chartlibrary.io",
-  "documentation": "https://chartlibrary.io/developers",
+  "homepage": "https://chartlibrary.io/mcp",
+  "documentation": "https://github.com/grahammccain/chart-library-mcp",
   "support": "https://github.com/grahammccain/chart-library-mcp/issues",
   "repository": {
     "type": "git",
@@ -48,7 +48,7 @@
     "CHART_LIBRARY_API_KEY": {
       "type": "string",
       "title": "Chart Library API Key",
-      "description": "Optional. Public research works without a key. Service limits and data terms apply.",
+      "description": "Optional. When set, the local package uses legacy REST mode with this key. Leave unset to bridge to the public remote MCP server.",
       "sensitive": true,
       "required": false
     }

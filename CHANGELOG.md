@@ -1,3 +1,20 @@
+# 6.4.0 (2026-12-11) — Bridge to the public remote MCP server
+
+The public REST API has been closed since 2026-10-26. `chartlibrary-mcp` now
+defaults to a stdio bridge to the public remote MCP server
+(`https://chartlibrary.io/mcp`, override with `CHART_LIBRARY_MCP_URL`).
+
+- `tools/list` and `tools/call` are forwarded unchanged (text, image, and
+  structured content; `isError` preserved). Server instructions come from the
+  remote server. No API key and no Authorization header. User-Agent is
+  `chartlibrary-mcp/6.4.0`.
+- Connect timeout 30s, tool-call timeout 120s. One reconnect if the session
+  drops. If the remote is unreachable, `tools/list` is empty and `tools/call`
+  returns a clean error with no stack trace.
+- Legacy REST mode is unchanged and runs only when `CHART_LIBRARY_API_KEY` is
+  set or `CHART_LIBRARY_MODE=rest`. `CHART_LIBRARY_MCP_PROFILE=advanced` still
+  widens the REST menu only.
+
 # 6.3.3 (2026-09-10) — Actionable public MCP errors
 
 Mark failed public calls with MCP `isError: true` while preserving the existing
