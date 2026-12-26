@@ -1,4 +1,6 @@
 # Chart Library MCP
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-grahammccain-chart-library-mcp-7d942c3e/badge.svg)](https://www.tensorblock.co/mcp/servers/github-grahammccain-chart-library-mcp-7d942c3e)
+
 <!-- mcp-name: io.github.grahammccain/chart-library -->
 
 Market memory for AI, with published research for agents and people.
